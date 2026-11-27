@@ -124,6 +124,28 @@ body.editing .mode-btn { border-color: var(--accent); color: #fff; background: r
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* 空海大戰計分板（左下角） */
+#scoreboard {
+  position: fixed; left: 12px; bottom: 44px; z-index: 12; pointer-events: none;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--bg-glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border: 1px solid var(--border); border-radius: 999px; padding: 5px 14px;
+  box-shadow: var(--shadow); font-size: 0.8rem; font-weight: 700; white-space: nowrap;
+}
+#scoreboard.hidden { display: none; }
+#scoreboard .side { display: flex; align-items: center; gap: 6px; }
+#scoreboard .num { display: inline-block; min-width: 1.4em; text-align: center; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+#scoreboard .jet .num { color: var(--primary); text-shadow: 0 0 10px rgba(34, 224, 255, 0.7); }
+#scoreboard .ship .num { color: var(--accent); text-shadow: 0 0 10px rgba(255, 79, 216, 0.7); }
+#scoreboard .vs { color: var(--text-muted); font-weight: 400; }
+#scoreboard .num.pop { animation: score-pop 0.45s ease-out; }
+@keyframes score-pop { 0% { transform: scale(1); } 35% { transform: scale(1.7); } 100% { transform: scale(1); } }
+#btn-reset-score {
+  pointer-events: auto; border: none; background: rgba(255, 255, 255, 0.1); color: var(--text-muted);
+  border-radius: 999px; padding: 2px 9px; font-size: 0.72rem; cursor: pointer; min-height: 24px;
+}
+#btn-reset-score:hover { background: rgba(255, 255, 255, 0.22); color: var(--text-main); }
+
 /* =========================================
    4. 編輯器面板
    ========================================= */
@@ -198,6 +220,8 @@ body.editing #editor-panel { display: flex; }
   .btn-icon { padding: 6px 8px; font-size: 0.72rem; }
   #editor-panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 50vh; border-radius: 16px 16px 0 0; }
   body.editing .controls-hint { display: none; }
+  body.editing #scoreboard { display: none; }
+  #scoreboard { left: 8px; padding: 4px 10px; gap: 7px; }
   #toast { top: 120px; }
 }
 </style>
@@ -244,6 +268,14 @@ body.editing #editor-panel { display: flex; }
 </a>
 <div class="controls-hint" id="controls-hint"></div>
 <div id="toast" role="status"></div>
+
+<!-- 空海大戰計分板：你親手點擊發射的導彈打中對方才加 1 分 -->
+<div id="scoreboard" class="hidden" aria-live="off">
+  <span class="side jet" title="你指揮戰機擊沉軍艦的次數（電腦自動互打不算）">✈️ 戰機 <span class="num" id="score-jet">0</span></span>
+  <span class="vs">:</span>
+  <span class="side ship" title="你指揮軍艦擊落戰機的次數（電腦自動互打不算）"><span class="num" id="score-ship">0</span> 軍艦 🚢</span>
+  <button type="button" id="btn-reset-score" title="把比數歸零">歸零</button>
+</div>
 
 <!-- WebGL 無法使用時的備援連結清單 -->
 <div id="fallback"><p>你的瀏覽器無法顯示 3D 畫面，改用清單顯示所有連結：</p><div class="grid" id="fallback-grid"></div></div>
@@ -2600,6 +2632,8 @@ body.editing #editor-panel { display: flex; }
         targetPos(m.target, bv1);
         if (bv1.distanceTo(pos) < 1.8 + m.speed * dt) {
           if (m.target.ship) sinkShip(m.target.ship); else downJet(m.target.jet, t);
+          // 只有「你親手點擊發射」的導彈打中對方才算分；電腦自動互打不算
+          if (m.by && m.by !== (m.target.ship ? "ship" : "jet")) addScore(m.by);
           removeMissile(i); continue;
         }
         bv1.sub(pos).normalize();
@@ -2614,6 +2648,21 @@ body.editing #editor-panel { display: flex; }
       }
     }
   }
+
+  // ---- 計分：你親手點擊發射的導彈打中對方才加 1 分（重新整理網頁會從 0 開始）----
+  var score = { jet: 0, ship: 0 };
+  function renderScore(popSide) {
+    $("score-jet").textContent = score.jet;
+    $("score-ship").textContent = score.ship;
+    if (popSide) { // 得分的那一邊數字跳一下
+      var el = $("score-" + popSide);
+      el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
+    }
+  }
+  function addScore(side) { score[side]++; renderScore(side); }
+  $("btn-reset-score").addEventListener("click", function () {
+    score.jet = 0; score.ship = 0; renderScore(); toast("比數已歸零");
+  });
 
   // ---- 被擊中 ----
   function sinkShip(sh) {
@@ -2697,6 +2746,7 @@ body.editing #editor-panel { display: flex; }
   function applyBattleVisible() {
     var on = cfg.battle !== false;
     airRoot.visible = on; battleRoot.visible = on;
+    $("scoreboard").classList.toggle("hidden", !on); // 關掉空海大戰時，計分板一起藏起來
     if (!on) { clearBattle(); clearAttacker(); }
   }
   function updateBattle(t, dt, night) {
@@ -2778,6 +2828,7 @@ body.editing #editor-panel { display: flex; }
     if (attacker.jet) { attacker.jet.obj.getWorldDirection(bv2); bv1.y -= 0.5; }
     else { bv1.y += 0.8; targetPos(u, bv2).sub(bv1).normalize().multiplyScalar(0.3); bv2.y += 0.9; }
     fireMissile(bv1, bv2, 36, u, 0xffe14d);
+    missiles[missiles.length - 1].by = attacker.jet ? "jet" : "ship"; // 記下這發是你指揮哪一方打的，打中才計分
     toast("🚀 " + unitName(attacker) + "向" + unitName(u) + "發射導彈！");
     clearAttacker();
   }
