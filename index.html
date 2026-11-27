@@ -347,6 +347,7 @@ body.editing #editor-panel { display: flex; }
             <option value="castle">🏰 童話城堡</option>
             <option value="windmill">🌬️ 大風車</option>
             <option value="shrine">⛩️ 鳥居神社</option>
+            <option value="bomb">💣 大炸彈</option>
           </select></div>
         <div class="form-group"><label>主色（也是霓虹光色）</label><input type="color" id="input-bcolor"></div>
       </div>
@@ -1461,10 +1462,19 @@ body.editing #editor-panel { display: flex; }
   var SITE = "https://haze3161798.github.io/";
   var MAX_ISLANDS = 24;
   var BIOMES = ["cyber", "grass", "sakura", "sand", "snow", "autumn"];
-  var BTYPES = ["holo", "tower", "lighthouse", "cottage", "castle", "windmill", "shrine"];
+  var BTYPES = ["holo", "tower", "lighthouse", "cottage", "castle", "windmill", "shrine", "bomb"];
   var NATURES = ["crystal", "pine", "palm", "round", "rock", "none"];
   var TIME_MODES = ["auto", "morning", "noon", "sunset", "night"];
 
+  // 「霓虹踩地雷」島：島上直接放一顆大炸彈
+  function boomIsland(x, z) {
+    return {
+      id: "islBoom", name: "霓虹踩地雷", desc: "3D 霓虹風踩地雷：翻開所有安全格，小心別踩到地雷", url: SITE + "boom/", newTab: true,
+      x: x, z: z, radius: 4.2, height: 1.5, biome: "cyber", hexRot: 30,
+      btype: "bomb", bcolor: "#ff4fd8", brot: 0, bscale: 1.5, bx: 0, bz: 0,
+      nature: "none", ncount: 0, seed: 4321
+    };
+  }
   function defaultConfig() {
     // [名稱, 簡介, 子資料夾, 地貌, 建築, 主色, 景觀]
     var list = [
@@ -1476,7 +1486,7 @@ body.editing #editor-panel { display: flex; }
     var islands = list.map(function (d, i) {
       var x = 0, z = 0, r = 4.6;
       {
-        var ang = (i / list.length) * Math.PI * 2 + 0.6;
+        var ang = (i / list.length) * Math.PI * 2 + 0.6; // 四座島圍成一圈
         var dist = 11;
         x = Math.round(Math.cos(ang) * dist * 2) / 2;
         z = Math.round(Math.sin(ang) * dist * 2) / 2;
@@ -1490,7 +1500,8 @@ body.editing #editor-panel { display: flex; }
         nature: d[6], ncount: 3, seed: 1000 + i * 77
       };
     });
-    return { siteTitle: "賽博群島導航站", siteSubtitle: "點擊任意島嶼，前往不同的作品世界", showRoutes: true, timeMode: "auto", visitorOnly: false, islands: islands };
+    islands.push(boomIsland(0, 0)); // 炸彈島放在群島正中央
+    return { v: 2, siteTitle: "賽博群島導航站", siteSubtitle: "點擊任意島嶼，前往不同的作品世界", showRoutes: true, timeMode: "auto", visitorOnly: false, islands: islands };
   }
 
   // ---- 防呆：把任何來源的資料整理成安全、完整的設定 ----
@@ -1520,6 +1531,7 @@ body.editing #editor-panel { display: flex; }
     var islands = c.islands.slice(0, MAX_ISLANDS).map(normalizeIsland);
     islands.forEach(function (isl, i) { if (seen[isl.id]) isl.id = isl.id + "_" + i; seen[isl.id] = true; });
     return {
+      v: Math.round(num(c.v, 1, 99, 1)), // 設定版本：用來判斷要不要補上新增的預設島嶼
       siteTitle: str(c.siteTitle, 30, "賽博群島導航站"),
       siteSubtitle: str(c.siteSubtitle, 40, ""),
       showRoutes: c.showRoutes !== false,
@@ -1544,6 +1556,23 @@ body.editing #editor-panel { display: flex; }
   // 成品若設定「隱藏編輯按鈕」，訪客一律看成品內的設定
   var lockedVisitor = !!(embedded && embedded.visitorOnly && !wantsEdit);
   var cfg = (lockedVisitor ? embedded : (readSaved() || embedded)) || defaultConfig();
+
+  // 舊版存檔升級：以前存過設定的瀏覽器，自動補上新的「霓虹踩地雷」炸彈島（只補一次）
+  if (!lockedVisitor && cfg.v < 2) {
+    cfg.v = 2;
+    var hasBoom = cfg.islands.some(function (isl) { return /\/boom\/?$/.test(isl.url); });
+    if (!hasBoom && cfg.islands.length < MAX_ISLANDS) {
+      // 找一個不會跟現有島嶼重疊的空位：先試正中央，再一圈一圈往外找
+      var spot = null, spots = [[0, 0]];
+      for (var ringR = 10; ringR <= 26; ringR += 4) for (var sa = 0; sa < 12; sa++) spots.push([Math.round(Math.cos(sa * Math.PI / 6) * ringR), Math.round(Math.sin(sa * Math.PI / 6) * ringR)]);
+      for (var si = 0; si < spots.length && !spot; si++) {
+        var free = cfg.islands.every(function (isl) { return Math.hypot(isl.x - spots[si][0], isl.z - spots[si][1]) > isl.radius + 4.2 + 1.2; });
+        if (free) spot = spots[si];
+      }
+      if (!spot) spot = [0, 0];
+      cfg.islands.push(boomIsland(spot[0], spot[1]));
+    }
+  }
 
   var saveTimer = null;
   function scheduleSave() {
@@ -1922,6 +1951,28 @@ body.editing #editor-panel { display: flex; }
       roof.rotation.y = Math.PI / 4; roof.scale.set(1.15, 1, 0.9);
       put(g, glow(rt, box(0.16, 0.24, 0.16), 0xffb347, 0.4, 2.2), -0.8, 0.32, 0.3);
       put(g, glow(rt, box(0.16, 0.24, 0.16), 0xffb347, 0.4, 2.2), 0.8, 0.32, 0.3);
+    },
+    bomb: function (g, c, rt) {
+      var b = new THREE.Group(); g.add(b); // 整顆炸彈包成一組，方便做「怦、怦」的膨脹動畫
+      put(g, solid(cyl(0.6, 0.72, 0.16, 12), 0x2a3350, { metalness: 0.4, roughness: 0.5 }), 0, 0.08, 0); // 底座
+      put(b, solid(new THREE.SphereGeometry(1, 18, 12), 0x14161f, { metalness: 0.6, roughness: 0.32 }), 0, 1.1, 0); // 黑色彈體
+      var band = put(b, new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.045, 6, 32), glowMat(rt, c, 0.8, 2.4)), 0, 1.1, 0); // 霓虹腰帶
+      band.rotation.x = Math.PI / 2;
+      put(b, solid(cyl(0.3, 0.34, 0.3, 10), 0x3a4160, { metalness: 0.6, roughness: 0.4 }), 0, 2.14, 0); // 引信座
+      // 彎彎的引信（三小段接起來）
+      [[0.03, 2.45, -0.2], [0.14, 2.72, -0.6], [0.33, 2.9, -1.0]].forEach(function (p) {
+        put(b, solid(cyl(0.05, 0.05, 0.36, 5), 0xc9a25e), p[0], p[1], 0).rotation.z = p[2];
+      });
+      // 引信尾端的火花：會閃爍
+      var spark = put(b, glow(rt, new THREE.OctahedronGeometry(0.14), 0xffb347, 1.6, 3), 0.5, 2.99, 0);
+      var flareMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+      var flare = put(b, noRay(new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), flareMat)), 0.5, 2.99, 0);
+      rt.anims.push(function (t) {
+        var f = 1 + Math.sin(t * 23) * 0.25 + Math.sin(t * 37) * 0.15;
+        spark.scale.setScalar(f); spark.rotation.y = t * 5; spark.rotation.x = t * 3;
+        flare.scale.setScalar(f * 1.1); flareMat.opacity = 0.3 + 0.25 * f * 0.6;
+        b.scale.setScalar(1 + Math.pow(Math.max(0, Math.sin(t * 2.4)), 10) * 0.06); // 像心跳一樣膨脹一下
+      });
     },
     holo: function (g, c, rt) {
       put(g, solid(cyl(0.9, 1.0, 0.25, 6), 0x1a2140, { metalness: 0.5, roughness: 0.4 }), 0, 0.125, 0);
